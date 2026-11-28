@@ -10,11 +10,7 @@ import dayjs from 'dayjs';
 import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/forgot-return.password.dto';
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
-<<<<<<< HEAD
 import { EnterprisePlanService } from '@gitroom/backend/services/auth/enterprise-plan.service';
-=======
-import { AttributionService } from '@gitroom/nestjs-libraries/services/attribution/attribution.service';
->>>>>>> upstream/main
 
 @Injectable()
 export class AuthService {
@@ -23,11 +19,7 @@ export class AuthService {
     private _organizationService: OrganizationService,
     private _emailService: EmailService,
     private _providerManager: AuthProviderManager,
-<<<<<<< HEAD
     private _enterprisePlanService: EnterprisePlanService
-=======
-    private _attributionService: AttributionService
->>>>>>> upstream/main
   ) {}
   async canRegister(provider: string) {
     if (

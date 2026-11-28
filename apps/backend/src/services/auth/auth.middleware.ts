@@ -143,7 +143,6 @@ export class AuthMiddleware implements NestMiddleware {
         organization.find((org) => org.subscription) ||
         organization[0];
 
-<<<<<<< HEAD
       if (
         user.providerName === Provider.GENERIC &&
         !(await this._enterprisePlanService.isActiveForEmail(user.email))
@@ -152,9 +151,6 @@ export class AuthMiddleware implements NestMiddleware {
       }
 
       if (!organization) {
-=======
-      if (!setOrg) {
->>>>>>> upstream/main
         throw new HttpForbiddenException();
       }
 

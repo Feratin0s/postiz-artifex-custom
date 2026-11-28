@@ -4,13 +4,8 @@ export const dynamic = 'force-dynamic';
 import { ReactNode } from 'react';
 import loadDynamic from 'next/dynamic';
 import { TestimonialComponent } from '@gitroom/frontend/components/auth/testimonial.component';
-<<<<<<< HEAD
 import { ArtifexTechLogoText } from '@gitroom/frontend/components/ui/artifextech-logo-text';
 import { PostizAttribution } from '@gitroom/frontend/components/ui/postiz-attribution';
-=======
-import { AttributionComponent } from '@gitroom/frontend/components/auth/attribution.component';
-import { LogoTextComponent } from '@gitroom/frontend/components/ui/logo-text.component';
->>>>>>> upstream/main
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
 import { Toaster } from '@gitroom/react/toaster/toaster';
 const ReturnUrlComponent = loadDynamic(() => import('./return.url.component'));
