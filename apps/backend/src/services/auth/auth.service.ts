@@ -11,6 +11,7 @@ import { ForgotReturnPasswordDto } from '@gitroom/nestjs-libraries/dtos/auth/for
 import { EmailService } from '@gitroom/nestjs-libraries/services/email.service';
 import { NewsletterService } from '@gitroom/nestjs-libraries/newsletter/newsletter.service';
 import { EnterprisePlanService } from '@gitroom/backend/services/auth/enterprise-plan.service';
+import { AttributionService } from '@gitroom/nestjs-libraries/services/attribution/attribution.service';
 
 @Injectable()
 export class AuthService {
@@ -19,7 +20,8 @@ export class AuthService {
     private _organizationService: OrganizationService,
     private _emailService: EmailService,
     private _providerManager: AuthProviderManager,
-    private _enterprisePlanService: EnterprisePlanService
+    private _enterprisePlanService: EnterprisePlanService,
+    private _attributionService: AttributionService
   ) {}
   async canRegister(provider: string) {
     if (
