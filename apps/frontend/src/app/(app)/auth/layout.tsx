@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 import { ReactNode } from 'react';
 import loadDynamic from 'next/dynamic';
 import { TestimonialComponent } from '@gitroom/frontend/components/auth/testimonial.component';
+import { AttributionComponent } from '@gitroom/frontend/components/auth/attribution.component';
 import { ArtifexTechLogoText } from '@gitroom/frontend/components/ui/artifextech-logo-text';
 import { PostizAttribution } from '@gitroom/frontend/components/ui/postiz-attribution';
 import { MantineWrapper } from '@gitroom/react/helpers/mantine.wrapper';
