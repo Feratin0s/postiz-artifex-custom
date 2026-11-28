@@ -24,7 +24,10 @@ import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashbo
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 
 @Rules(
-  "Instagram should have at least one attachment, if it's a story, it can have only one picture"
+  [
+    "Instagram should have at least one attachment, if it's a story, it can have only one picture.",
+    'If the content of the post (text, pictures or video) was made with AI, ask the user if they want to mark it as AI, and set made_with_ai to true only when they say yes.',
+  ].join(' ')
 )
 export class InstagramProvider
   extends SocialAbstract
@@ -33,6 +36,8 @@ export class InstagramProvider
   identifier = 'instagram';
   name = 'Instagram\n(Facebook Business)';
   isBetweenSteps = true;
+  pageRequiredToPost = true;
+  noRefreshBeforeCall = true;
   toolTip = 'Instagram must be business and connected to a Facebook page';
   scopes = [
     'instagram_basic',
@@ -57,8 +62,8 @@ export class InstagramProvider
     if (!firstPost?.length) {
       return 'Should have at least one media';
     }
-    if (firstPost.length > 10) {
-      return 'Instagram carousel only supports up to 10 media attachments';
+    if (firstPost.length > 20) {
+      return 'Instagram carousel only supports up to 20 media attachments';
     }
     if (this.assetBoolean(settings?.is_trial_reel)) {
       if ((firstPost?.length ?? 0) > 1) {
@@ -70,6 +75,9 @@ export class InstagramProvider
       if (!hasVideo) {
         return 'Trial Reels must be a video';
       }
+    }
+    if (firstPost?.some((f) => (f?.alt?.length ?? 0) > 1000)) {
+      return 'Instagram alt text can be up to 1000 characters';
     }
     if (settings?.audio?.id) {
       if (settings?.post_type === 'story') {
@@ -418,14 +426,14 @@ export class InstagramProvider
     if (body.indexOf('too little or too many attachments') > -1) {
       return {
         type: 'bad-body' as const,
-        value: 'Instagram carousel should have between 2 and 10 media attachments',
+        value: 'Instagram carousel should have between 2 and 20 media attachments',
       }
     }
 
     if (body.indexOf('2207027') > -1) {
       return {
-        type: 'bad-body' as const,
-        value: 'Unknown error, please try again later or contact support',
+        type: 'retry' as const,
+        value: 'Instagram media was not ready for publishing, please try again',
       };
     }
 
@@ -568,7 +576,7 @@ export class InstagramProvider
 
     // Fetch pages the user explicitly shared during the OAuth dialog
     await fetchPaginated(
-      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/accounts?fields=id,instagram_business_account,username,name,picture.type(large)&limit=100&access_token=${accessToken}`
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/accounts?fields=id,instagram_business_account,username,name,access_token,picture.type(large)&limit=100&access_token=${accessToken}`
     );
 
     // Also fetch pages via Business Manager API to discover pages
@@ -584,7 +592,7 @@ export class InstagramProvider
           for (const business of bizResponse.data) {
             try {
               await fetchPaginated(
-                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${business.id}/owned_pages?fields=id,instagram_business_account,username,name,picture.type(large)&limit=100&access_token=${accessToken}`
+                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${business.id}/owned_pages?fields=id,instagram_business_account,username,name,access_token,picture.type(large)&limit=100&access_token=${accessToken}`
               );
             } catch {
               // Continue with other businesses
@@ -592,7 +600,7 @@ export class InstagramProvider
 
             try {
               await fetchPaginated(
-                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${business.id}/client_pages?fields=id,instagram_business_account,username,name,picture.type(large)&limit=100&access_token=${accessToken}`
+                `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${business.id}/client_pages?fields=id,instagram_business_account,username,name,access_token,picture.type(large)&limit=100&access_token=${accessToken}`
               );
             } catch {
               // Continue with other businesses
@@ -611,6 +619,7 @@ export class InstagramProvider
         .map(async (p: any) => {
           return {
             pageId: p.id,
+            disabledReason: !p.access_token ? 'not_granted' : undefined,
             ...(await (
               await fetch(
                 `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${p.instagram_business_account.id}?fields=name,profile_picture_url&access_token=${accessToken}`
@@ -626,6 +635,7 @@ export class InstagramProvider
       id: p.id,
       name: p.name,
       picture: { data: { url: p.profile_picture_url } },
+      disabledReason: p.disabledReason,
     }));
   }
 
@@ -639,6 +649,12 @@ export class InstagramProvider
         `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${data.pageId}?fields=access_token,name,picture.type(large)&access_token=${accessToken}`
       )
     ).json();
+
+    if (!access_token) {
+      throw new Error(
+        'Your Facebook user has no permission to manage this page. Ask a page admin for full content access, then reconnect the channel'
+      );
+    }
 
     const { id, name, profile_picture_url, username } = await (
       await fetch(
@@ -701,6 +717,46 @@ export class InstagramProvider
     return status_code;
   }
 
+  // After a rejected media_publish: the id of the media Instagram created from
+  // the container if it reports it as published, '' if it did not publish.
+  private async igPublishedMediaId(
+    containerId: string,
+    igId: string,
+    checkToken: string,
+    type: string
+  ): Promise<string> {
+    try {
+      const status = await this.igContainerStatus(
+        containerId,
+        checkToken,
+        type
+      );
+      const { data } =
+        status === 'PUBLISHED'
+          ? await (
+              await this.fetch(
+                `https://${type}/${META_GRAPH_API_VERSION}/${igId}/media?fields=id&limit=1&access_token=${checkToken}`,
+                undefined,
+                '',
+                0,
+                true
+              )
+            ).json()
+          : { data: [] };
+      const mediaId = data?.[0]?.id || '';
+      console.log(
+        `Instagram blocked media_publish for container ${containerId}: status ${status}, media ${mediaId || 'none'}`
+      );
+      return mediaId;
+    } catch (e) {
+      console.error(
+        `Instagram blocked media_publish for container ${containerId}: status probe failed`,
+        e
+      );
+      return '';
+    }
+  }
+
   // The post is live, the permalink is only cosmetic: never fail (and risk
   // re-publishing) a live post over it.
   private async igPermalink(
@@ -742,6 +798,7 @@ export class InstagramProvider
           )}`
         : ``;
     const isTrialReel = this.assetBoolean(firstPost.settings.is_trial_reel);
+    const madeWithAi = this.assetBoolean(firstPost.settings.made_with_ai);
     const medias = await Promise.all(
       firstPost?.media?.map(async (m) => {
         const caption =
@@ -772,6 +829,13 @@ export class InstagramProvider
           ? `image_url=${m.path}&media_type=STORIES`
           : `image_url=${m.path}`;
 
+        // alt_text is only supported on images (single or carousel item),
+        // not on videos or stories
+        const altText =
+          m.alt && !isStory && !hasExtension(m.path, 'mp4')
+            ? `&alt_text=${encodeURIComponent(m.alt)}`
+            : ``;
+
         const trialParams = isTrialReel
           ? `&trial_params=${encodeURIComponent(
               JSON.stringify({
@@ -785,6 +849,11 @@ export class InstagramProvider
         // they go on the carousel container instead
         const itemCollaborators =
           firstPost?.media?.length === 1 ? collaborators : ``;
+
+        // is_ai_generated is rejected on carousel child items,
+        // it goes on the carousel container instead
+        const itemAiGenerated =
+          madeWithAi && !isCarousel ? `&is_ai_generated=true` : ``;
 
         // audio_configuration is only supported for Reels (single video, not a story)
         // and only with Facebook Login (not Instagram Login / graph.instagram.com)
@@ -811,7 +880,7 @@ export class InstagramProvider
 
         const { id: photoId } = await (
           await this.fetch(
-            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media?${mediaType}${isCarousel}${itemCollaborators}${trialParams}${audioConfiguration}&access_token=${accessToken}${caption}`,
+            `https://${type}/${META_GRAPH_API_VERSION}/${id}/media?${mediaType}${altText}${isCarousel}${itemCollaborators}${itemAiGenerated}${trialParams}${audioConfiguration}&access_token=${accessToken}${caption}`,
             {
               method: 'POST',
             }
@@ -848,6 +917,7 @@ export class InstagramProvider
                 ),
               }
             : {}),
+          ...(madeWithAi ? { madeWithAi } : {}),
         },
       },
     ];
@@ -862,6 +932,7 @@ export class InstagramProvider
       message?: string;
       carouselId?: string;
       collaborators?: string[];
+      madeWithAi?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
@@ -929,6 +1000,7 @@ export class InstagramProvider
       message?: string;
       carouselId?: string;
       collaborators?: string[];
+      madeWithAi?: boolean;
     },
     integration: Integration
   ): Promise<PendingCheckResponse> {
@@ -991,6 +1063,8 @@ export class InstagramProvider
                   JSON.stringify(pendingData.collaborators)
                 )}`
               : ``
+          }${
+            pendingData.madeWithAi ? `&is_ai_generated=true` : ``
           }&access_token=${accessToken}`,
           {
             method: 'POST',
@@ -1009,14 +1083,34 @@ export class InstagramProvider
         ? pendingData.carouselId
         : pendingData.containers[0];
 
-    const { id: mediaId } = await (
-      await this.fetch(
-        `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media_publish?creation_id=${creationId}&access_token=${accessToken}&field=id`,
-        {
-          method: 'POST',
-        }
-      )
-    ).json();
+    let mediaId: string;
+    try {
+      ({ id: mediaId } = await (
+        await this.fetch(
+          `https://${pendingData.type}/${META_GRAPH_API_VERSION}/${igId}/media_publish?creation_id=${creationId}&access_token=${accessToken}&field=id`,
+          {
+            method: 'POST',
+          }
+        )
+      ).json());
+    } catch (err) {
+      // Instagram sometimes answers media_publish with 2207051 ("action is
+      // blocked") and still publishes the container: ask Instagram before
+      // failing a post that may already be live.
+      if (!(err instanceof BadBody) || !err.message.includes('blocked')) {
+        throw err;
+      }
+
+      mediaId = await this.igPublishedMediaId(
+        creationId!,
+        igId,
+        checkToken,
+        pendingData.type
+      );
+      if (!mediaId) {
+        throw err;
+      }
+    }
 
     return {
       status: 'completed',
